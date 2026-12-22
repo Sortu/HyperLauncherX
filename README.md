@@ -145,3 +145,4 @@ src/net/nateshome/hyperlauncherx/
 stubs/                compile-only stand-ins for hidden framework classes
 tools/                test scripts
 ```
+
