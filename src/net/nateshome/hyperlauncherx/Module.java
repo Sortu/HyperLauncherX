@@ -1763,13 +1763,13 @@ public class Module extends XposedModule implements IconSync.Host {
      * in a window of its own first, then {@code start} runs beneath it. The picture is lifted as soon as the
      * launcher says it is ready. With no picture to show, {@code start} simply runs.
      */
-    private static boolean floatingShown(Context c) {
+    private static boolean modeShown(Context c, String mode) {
         try {
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             for (ActivityManager.RunningTaskInfo t : am.getRunningTasks(10)) {
                 boolean visible = TaskInfo.class.getField("isVisible").getBoolean(t);
                 Object config = TaskInfo.class.getField("configuration").get(t);
-                if (visible && String.valueOf(config).contains("mWindowingMode=freeform")) return true;
+                if (visible && String.valueOf(config).contains("mWindowingMode=" + mode)) return true;
             }
         } catch (Throwable e) {
             Log.w(TAG, "floating window check failed", e);
@@ -1794,7 +1794,7 @@ public class Module extends XposedModule implements IconSync.Host {
                 Bitmap b = homePicture();
                 PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
                 if (b == null || !(launcherResumed || behind) || !pm.isInteractive() || !upright(app)
-                        || floatingShown(app)) {
+                        || modeShown(app, "freeform") || modeShown(app, "multi-window")) {
                     once.run();
                     return;
                 }
@@ -2248,8 +2248,19 @@ public class Module extends XposedModule implements IconSync.Host {
         }
     }
 
+    private final Runnable splitRetry = () -> {
+        if (launcherResumed) openRealHome();
+    };
+
     private void openRealHome() {
         if (standIn) return; // a touch is being passed on from here; it decides when
+        // starting home would end split screen, so wait until the split is gone
+        main.removeCallbacks(splitRetry);
+        Application current = currentApplication();
+        if (current != null && modeShown(current, "multi-window")) {
+            main.postDelayed(splitRetry, 1000);
+            return;
+        }
         lingerUntil = 0;
         main.removeCallbacks(lingerOver);
         synchronized (Module.class) {
