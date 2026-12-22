@@ -1968,11 +1968,6 @@ final class IconSync {
             if (b == null || b.isRecycled()) return;
             Rect o = getBounds();
             int save = c.save();
-            if (hole != null) {
-                float sx = o.width() / (float) b.getWidth(), sy = o.height() / (float) b.getHeight();
-                c.clipOutRect(o.left + (hole.left - 6) * sx, o.top + (hole.top - 6) * sy,
-                        o.left + (hole.right + 6) * sx, o.top + (hole.bottom + 6) * sy);
-            }
             c.drawBitmap(b, null, o, paint);
             c.restoreToCount(save);
         }

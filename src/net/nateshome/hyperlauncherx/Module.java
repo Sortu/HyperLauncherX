@@ -1763,6 +1763,20 @@ public class Module extends XposedModule implements IconSync.Host {
      * in a window of its own first, then {@code start} runs beneath it. The picture is lifted as soon as the
      * launcher says it is ready. With no picture to show, {@code start} simply runs.
      */
+    private static boolean floatingShown(Context c) {
+        try {
+            ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            for (ActivityManager.RunningTaskInfo t : am.getRunningTasks(10)) {
+                boolean visible = TaskInfo.class.getField("isVisible").getBoolean(t);
+                Object config = TaskInfo.class.getField("configuration").get(t);
+                if (visible && String.valueOf(config).contains("mWindowingMode=freeform")) return true;
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "floating window check failed", e);
+        }
+        return false;
+    }
+
     private void coverThen(Application app, Runnable start) {
         coverThen(app, start, false);
     }
@@ -1779,7 +1793,8 @@ public class Module extends XposedModule implements IconSync.Host {
             try {
                 Bitmap b = homePicture();
                 PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
-                if (b == null || !(launcherResumed || behind) || !pm.isInteractive() || !upright(app)) {
+                if (b == null || !(launcherResumed || behind) || !pm.isInteractive() || !upright(app)
+                        || floatingShown(app)) {
                     once.run();
                     return;
                 }
