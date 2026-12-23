@@ -144,7 +144,7 @@ public class Module extends XposedModule implements IconSync.Host {
     private static boolean padGestures;
     private static final ThreadLocal<Boolean> pickingOverview = new ThreadLocal<>();
     // what was on screen as the finger came down, kept until the tablet launcher decides it is a swipe
-    private static volatile boolean padHome, padAtHome, padSwiping;
+    private static volatile boolean padHome, padAtHome, padSwiping, onRealHome;
     private static volatile float padX, padY;
     private static volatile ComponentName padTop;
     private static volatile boolean desktopLeftOut;
@@ -521,7 +521,7 @@ public class Module extends XposedModule implements IconSync.Host {
         });
         hook(cls("com.miui.home.recents.GestureModeHome").getDeclaredMethod("checkIfStartHome")).intercept(chain -> {
             if (!proxyMode()) return chain.proceed();
-            bringOwnLauncherFront();
+            if (!onRealHome) bringOwnLauncherFront(); // already home: nothing to swap
             return null;
         });
     }
@@ -535,7 +535,9 @@ public class Module extends XposedModule implements IconSync.Host {
         hole = null;
         gestureTop = top;
         lingerUntil = 0;
-        homeGesture = atHome && ownLauncher() != null && homePicture() != null;
+        // a swipe on the real home screen is left alone, so the launchers are not swapped under it
+        onRealHome = atHome && foregroundIsHome();
+        homeGesture = atHome && !onRealHome && ownLauncher() != null && homePicture() != null;
         if (homeGesture) bringOwnLauncherFront();
         coldGesture = proxyMode() && !atHome && ownLauncher() == null;
         gestureX = x;
@@ -1763,13 +1765,13 @@ public class Module extends XposedModule implements IconSync.Host {
      * in a window of its own first, then {@code start} runs beneath it. The picture is lifted as soon as the
      * launcher says it is ready. With no picture to show, {@code start} simply runs.
      */
-    private static boolean modeShown(Context c, String mode) {
+    private static boolean floatingShown(Context c) {
         try {
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             for (ActivityManager.RunningTaskInfo t : am.getRunningTasks(10)) {
                 boolean visible = TaskInfo.class.getField("isVisible").getBoolean(t);
                 Object config = TaskInfo.class.getField("configuration").get(t);
-                if (visible && String.valueOf(config).contains("mWindowingMode=" + mode)) return true;
+                if (visible && String.valueOf(config).contains("mWindowingMode=freeform")) return true;
             }
         } catch (Throwable e) {
             Log.w(TAG, "floating window check failed", e);
@@ -1794,7 +1796,7 @@ public class Module extends XposedModule implements IconSync.Host {
                 Bitmap b = homePicture();
                 PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
                 if (b == null || !(launcherResumed || behind) || !pm.isInteractive() || !upright(app)
-                        || modeShown(app, "freeform") || modeShown(app, "multi-window")) {
+                        || floatingShown(app)) {
                     once.run();
                     return;
                 }
@@ -2248,19 +2250,8 @@ public class Module extends XposedModule implements IconSync.Host {
         }
     }
 
-    private final Runnable splitRetry = () -> {
-        if (launcherResumed) openRealHome();
-    };
-
     private void openRealHome() {
         if (standIn) return; // a touch is being passed on from here; it decides when
-        // starting home would end split screen, so wait until the split is gone
-        main.removeCallbacks(splitRetry);
-        Application current = currentApplication();
-        if (current != null && modeShown(current, "multi-window")) {
-            main.postDelayed(splitRetry, 1000);
-            return;
-        }
         lingerUntil = 0;
         main.removeCallbacks(lingerOver);
         synchronized (Module.class) {
