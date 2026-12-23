@@ -505,7 +505,10 @@ public class Module extends XposedModule implements IconSync.Host {
                     padTop = topComponent();
                     padAtHome = (lingerUntil != 0 && launcherResumed) || foregroundIsHome();
                     padHome = padAtHome && ownLauncher() != null && homePicture() != null;
+                } else if (a == MotionEvent.ACTION_MOVE && padSwiping && onRealHome) {
+                    watchForHold(ev.getRawX(), ev.getRawY());
                 } else if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && padSwiping) {
+                    main.removeCallbacks(holdOnHome);
                     padSwiping = false;
                     gestureUp(ev.getRawX(), ev.getRawY(), a == MotionEvent.ACTION_UP);
                 }
@@ -516,6 +519,12 @@ public class Module extends XposedModule implements IconSync.Host {
             if (proxyMode()) {
                 padSwiping = true;
                 gestureDown(padX, padY, padTop, padAtHome);
+                if (onRealHome) { // the finger may already be resting, with no more movement to come
+                    holdX = padX;
+                    holdY = padY;
+                    main.removeCallbacks(holdOnHome);
+                    main.postDelayed(holdOnHome, 250);
+                }
             }
             return chain.proceed();
         });
@@ -524,6 +533,25 @@ public class Module extends XposedModule implements IconSync.Host {
             if (!onRealHome) bringOwnLauncherFront(); // already home: nothing to swap
             return null;
         });
+    }
+
+    private float holdX, holdY;
+
+    /** A swipe up from the real home screen has come to rest: recents is wanted, so the Launcher steps in. */
+    private final Runnable holdOnHome = () -> {
+        if (!padSwiping || !onRealHome || padY - holdY < 120) return;
+        if (ownLauncher() == null || homePicture() == null) return;
+        onRealHome = false;
+        homeGesture = true;
+        bringOwnLauncherFront();
+    };
+
+    private void watchForHold(float x, float y) {
+        if (Math.abs(x - holdX) < 12 && Math.abs(y - holdY) < 12) return; // still resting
+        holdX = x;
+        holdY = y;
+        main.removeCallbacks(holdOnHome);
+        main.postDelayed(holdOnHome, 90);
     }
 
     /** A swipe has begun. {@code top} and {@code atHome} are what was on screen when the finger came down. */
