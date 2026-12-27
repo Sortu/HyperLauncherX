@@ -44,6 +44,7 @@ import androidx.annotation.NonNull;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
@@ -556,7 +557,38 @@ public class Module extends XposedModule implements IconSync.Host {
         onRealHome = false;
         homeGesture = true;
         bringOwnLauncherFront();
+        // The finger came down on the real launcher, so MiuiHome's gets none of this drag: ask for recents.
+        showRecentsWhenInFront(SystemClock.uptimeMillis() + 1000);
     };
+
+    private void showRecentsWhenInFront(long until) {
+        main.postDelayed(() -> {
+            if (!launcherResumed) {
+                if (SystemClock.uptimeMillis() < until) showRecentsWhenInFront(until);
+                else dbg("recents: the Launcher never came to the front");
+                return;
+            }
+            Activity a = launcherRef.get();
+            if (a == null || inOverview(a)) return;
+            try {
+                Application app = currentApplication();
+                Method get = overviewObserver.getDeclaredMethod("getInstance", Context.class);
+                get.setAccessible(true);
+                Object observer = get.invoke(null, app);
+                Class<?> helper = cls("com.miui.home.recents.OverviewCommandHelper");
+                Constructor<?> make = helper.getDeclaredConstructor(Context.class, overviewObserver);
+                make.setAccessible(true);
+                Method toggle = helper.getDeclaredMethod("onOverviewToggle");
+                toggle.setAccessible(true);
+                recentsAt = SystemClock.uptimeMillis();
+                toggle.invoke(make.newInstance(app, observer));
+                homeGesture = false; // recents has it now; do not hand the screen back underneath it
+                dbg("recents: asked for");
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "HLXDBG recents: could not ask for it", t);
+            }
+        }, 60);
+    }
 
     private void watchForHold(float x, float y) {
         if (Math.abs(x - holdX) < 12 && Math.abs(y - holdY) < 12) return; // still resting
