@@ -228,6 +228,7 @@ public class Module extends XposedModule implements IconSync.Host {
             all++;
             ok += guard(names[i], groups[i]);
         }
+        dbg("test build; tablet gesture path=" + padGestures);
         IconSync.host = this;
         self = this;
         hooksOk = ok;
@@ -505,11 +506,15 @@ public class Module extends XposedModule implements IconSync.Host {
                     padTop = topComponent();
                     padAtHome = (lingerUntil != 0 && launcherResumed) || foregroundIsHome();
                     padHome = padAtHome && ownLauncher() != null && homePicture() != null;
+                    dbg("down x=" + (int) padX + " y=" + (int) padY + " atHome=" + padAtHome
+                            + " launcher=" + (ownLauncher() != null) + " picture=" + (homePicture() != null));
                 } else if (a == MotionEvent.ACTION_MOVE && padSwiping && onRealHome) {
                     watchForHold(ev.getRawX(), ev.getRawY());
                 } else if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && padSwiping) {
                     main.removeCallbacks(holdOnHome);
                     padSwiping = false;
+                    dbg("up action=" + a + " x=" + (int) ev.getRawX() + " y=" + (int) ev.getRawY()
+                            + " onRealHome=" + onRealHome + " homeGesture=" + homeGesture);
                     gestureUp(ev.getRawX(), ev.getRawY(), a == MotionEvent.ACTION_UP);
                 }
             }
@@ -519,6 +524,7 @@ public class Module extends XposedModule implements IconSync.Host {
             if (proxyMode()) {
                 padSwiping = true;
                 gestureDown(padX, padY, padTop, padAtHome);
+                dbg("swipe recognised: onRealHome=" + onRealHome + " homeGesture=" + homeGesture);
                 if (onRealHome) { // the finger may already be resting, with no more movement to come
                     holdX = padX;
                     holdY = padY;
@@ -537,8 +543,14 @@ public class Module extends XposedModule implements IconSync.Host {
 
     private float holdX, holdY;
 
+    private void dbg(String message) {
+        log(Log.INFO, TAG, "HLXDBG " + message);
+    }
+
     /** A swipe up from the real home screen has come to rest: recents is wanted, so the Launcher steps in. */
     private final Runnable holdOnHome = () -> {
+        dbg("hold: swiping=" + padSwiping + " onRealHome=" + onRealHome + " travelled=" + (int) (padY - holdY)
+                + " launcher=" + (ownLauncher() != null) + " picture=" + (homePicture() != null));
         if (!padSwiping || !onRealHome || padY - holdY < 120) return;
         if (ownLauncher() == null || homePicture() == null) return;
         onRealHome = false;
@@ -1536,7 +1548,7 @@ public class Module extends XposedModule implements IconSync.Host {
         }
     }
 
-    private static final long LINGER_MS = 1500;
+    private static final long LINGER_MS = 300;
     private static volatile long lingerUntil;
 
     /**
